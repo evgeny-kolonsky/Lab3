@@ -1,17 +1,16 @@
-# Chladni plates: electrical detection of mechanical resonances
+# Chladni plates and wire rings: electrical detection of mechanical resonances
 
-A single-file Python/PyQt5 application for a teaching-lab Chladni experiment.
-A Keysight DSO-X 2000 oscilloscope drives a mechanical wave driver through a power
-amplifier, sweeps the frequency, and measures the **current and voltage of the driver**.
-Resonances of the plate appear as sharp features in the driver's electrical impedance
-and power, so they can be found automatically, and then the Chladni figure at each
-resonance can be observed in manual mode.
+A single-file Python/PyQt5 program for a teaching-lab experiment on mechanical
+resonance. A Keysight DSO-X 2000 oscilloscope drives a mechanical wave driver through a
+power amplifier, sweeps the frequency, and measures the voltage across the driver and the
+current through it. Resonances of the plate or ring attached to the driver show up as
+sharp features in the driver's electrical impedance |Z| and in the phase between voltage
+and current.
 
-The method follows Tuan *et al.*, *J. Acoust. Soc. Am.* **137**, 2113 (2015),
-[doi:10.1121/1.4916704](https://doi.org/10.1121/1.4916704): the resonance spectrum is
-taken as the *net* impedance, i.e. the driver's impedance with the plate minus that without it.
+The idea follows Tuan *et al.*, *J. Acoust. Soc. Am.* **137**, 2113 (2015),
+[doi:10.1121/1.4916704](https://doi.org/10.1121/1.4916704).
 
-![Frequency sweep, net impedance](docs/screenshot_net_impedance.png)
+![Example: steel wire ring, D = 21 cm, d = 1 mm](docs/example_steel_ring.png)
 
 ---
 
@@ -24,7 +23,7 @@ taken as the *net* impedance, i.e. the driver's impedance with the plate minus t
 | Mechanical wave driver (Arbor Scientific) | 1 A fuse: the program limits the current to 0.7 A rms by default |
 | 2 × **differential probes** | ×10 / ×20 / ×50; active probes need their own supply |
 | Shunt resistor R<sub>sh</sub> ≈ 1 Ω, ≥ 1 W, low inductance | on the low side of the driver |
-| Plates (square, circular, …) + fine sand or salt | |
+| Plates, wire rings, fine sand or salt | |
 
 ## Wiring
 
@@ -45,10 +44,8 @@ The editable source of the diagram is [`docs/chladni_wiring.svg`](docs/chladni_w
 pip install -r requirements.txt
 ```
 
-A VISA library is also required. On Windows, install **Keysight IO Libraries Suite**,
-which is free. Check that the scope appears in *Keysight Connection Expert* and in the
-Device Manager under *USB Test and Measurement Devices*.
-Without a system VISA, `pyvisa-py` + `pyusb` + libusb can be used instead.
+A VISA library is also required. On Windows, install **Keysight IO Libraries Suite**
+(free) and check that the scope appears in *Keysight Connection Expert*.
 
 ## Running
 
@@ -62,111 +59,118 @@ program lists every resource it found and why each one was rejected.
 
 ## How to use it
 
-### 1. Settings (*Circuit & safety* box)
-Enter the **shunt resistance**, both **probe ratios** (the same values as set on the
-probes), the coil's **DC resistance** *Re* (measured with an ohmmeter; needed for
-*P − I²Re*), the **current limit**, and the maximum generator amplitude.
+### Settings tab (once per set-up)
+* **Shunt R** and the ratios of **both differential probes**, exactly as switched on the
+  probes. After the scope has been configured, the ratios actually set in the scope are
+  read back and shown in green, or in red if they do not match.
+* **invert current sign**: the driver is a passive load, so R = Re Z ≥ 0 and the phase
+  must stay within ±90°. A phase near ±180° means that one probe is connected the other way
+  round; this box flips the sign of the current in the program instead of re-wiring
+  (|Z| is not affected). After each sweep the program warns if the phase is beyond ±90°
+  at most points.
+* The **wiring diagram** on the right shows what is connected where, with the values
+  entered (R<sub>sh</sub>, probe ratios).
+* **Generator amplitude** (Vpp).
+* **Safety**: current limit (A rms) and maximum generator amplitude.
+* **Scope averages**: less noise, slower sweep.
 
-### 2. Frequency sweep tab
-1. **Reference run:** remove the plate, name the run `no plate (reference)` and press
-   **START SWEEP** (for example 100–3000 Hz, step 2 Hz).
-2. **Plate run:** mount the plate, choose a new run name and sweep again over the same range.
-3. Tick **subtract reference (net)** to plot *run − reference* (as in the paper). The
-   peak list on the right shows the resonance frequencies.
-4. **Fine scan:** click on the plot to set a marker, then press **Fine scan around
-   marker** (for example ±10 Hz, step 0.1 Hz).
-5. Use **Save CSV…** to save the runs. Every finished run is also auto-saved to `./data/`.
+All settings are remembered between sessions; **Restore default settings** resets them.
 
-Useful options:
-* **hold U rms on driver**: the generator amplitude is adjusted at every point so that
-  the driver voltage stays constant.
-* **Scope averages / periods in window / settle time**: noise versus speed. The estimated
-  sweep duration is shown under the sweep settings.
-* **lock zoom**: keeps the axis limits while new points arrive. It switches on
-  automatically when you zoom with the toolbar.
+### Sweep tab
+1. Set the **start / stop frequency**, **step**, **settle time** (wait after each
+   frequency change) and **periods in window**. The number of points and the estimated
+   duration are shown below.
+2. **Run name**: by default the runs are numbered `#1`, `#2`, … You can type any name.
+   The name is kept until a measurement parameter (frequencies, step, settle time,
+   periods, generator amplitude) is changed; then the next free number is offered.
+   Repeating a run with the same name gives `name (2)`, `name (3)`, …
+3. Press **START**. |Z| and the phase are plotted while the sweep runs.
+4. The **Runs** list on the right shows or hides runs (tick box), renames them
+   (double-click the name, F2, or **Rename…**), deletes them, and saves them as CSV (or loads
+   saved files back). Every finished run is also auto-saved to `./data/`.
+5. **Peaks**: after each sweep the local maxima of |Z| are marked automatically
+   (*prom.* sets the sensitivity; **Auto-find** repeats it for the visible runs, **Clear**
+   removes their marks). The list can be saved as CSV.
 
-### 3. Manual / Chladni pattern tab
-Double-click a peak in the list, or type a frequency, then press **OUTPUT ON**. Use the
-±0.1 / ±1 / ±10 Hz buttons to tune until the pattern is sharpest. U, I, |Z|, φ and P are
-updated continuously. **Log this point** stores the values together with a note
-(for example *pattern observed*). The logged points can be saved as CSV.
+### Working with the plot
+| Action | Mouse |
+|---|---|
+| zoom frequency (both plots) | mouse wheel |
+| zoom vertically | Shift + wheel |
+| move | drag with the left button |
+| mark a peak | double-click on a point of either plot |
+| delete a peak | right-click near its mark → *Delete peak*; or right-click / Delete key in the *Peaks* list |
+| back to the full view | **Reset zoom** button (or right-click → *Reset zoom*); otherwise the zoom is kept, also when a new sweep starts |
+| save the figure | right-click → *Save image…* (PNG, PDF, SVG) |
 
 ## What is measured
 
 Both channels are digitised simultaneously (`:DIGitize CHAN1,CHAN2`). Then a sine at the
 known generator frequency, *y = a·cos ωt + b·sin ωt + c*, is least-squares fitted to each
-record, which works like a digital lock-in amplifier. This is more accurate and less noisy
-than the scope's built-in `:MEASure` functions, and any DC offset of the probes drops out.
+record, which works like a digital lock-in amplifier. Any DC offset of the probes drops out.
+
+### CSV file format
+The file starts with comment lines (`#`) that describe every column and the settings of
+each run (JSON), followed by the data:
 
 | Column | Meaning |
 |---|---|
-| `f` | frequency, Hz |
-| `Urms`, `Irms` | driver voltage and current (rms) |
-| `Z`, `phase` | \|Z\| = U/I (Ω) and phase of U relative to I (deg) |
-| `R`, `X` | Re Z and Im Z (Ω) |
-| `P` | active power U·I·cos φ (W) |
-| `P_td` | time-domain ⟨u·i⟩, as a cross-check of `P` |
-| `P_mech` | P − I²·Re: power that is not dissipated in the coil wire (W) |
-| `S`, `PF` | apparent power and cos φ |
-| `U_snr`, `I_snr` | fitted amplitude / rms residual (quality of the fit) |
-| `wgen_vpp` | generator amplitude used for this point |
-| `scale1`, `scale2` | V/div chosen by auto-ranging |
-| `flags` | `range` = auto-ranging did not settle, `I-limit` = amplitude was reduced by the current limit, `hold-sat` = voltage hold hit the maximum amplitude |
+| `run` | name of the sweep |
+| `f_Hz` | generator frequency, Hz |
+| `Vpp_driver_V` | peak-to-peak voltage across the driver, V |
+| `Ipp_shunt_A` | peak-to-peak current through the driver, A |
+| `phase_deg` | phase of the voltage relative to the current, deg (> 0: voltage leads) |
+| `Z_ohm`, `R_ohm`, `X_ohm` | \|Z\| = V/I, Re Z, Im Z, Ω (derived from the columns above) |
+| `flags` | `range` = auto-ranging did not settle, `I-limit` = amplitude reduced by the current limit, `retryN` = point repeated after N USB reconnects; empty = OK |
 
-Each CSV file starts with lines of the form `# run: <name> | {json with all settings}`,
-followed by the data with a header row. Saved files can be loaded back with **Load CSV…**.
+Text fields are quoted, so the file can be read with
+`pandas.read_csv(fn, comment="#")` even when run names start with `#`.
 
-### A note on physics: peaks or dips?
-The driver is a moving coil. Near a mechanical resonance the motion adds a *motional
-impedance* to the coil, so **|Z| and R rise and the current falls**. At a fixed generator
-voltage, the total power *P* can therefore show either peaks or dips, depending on how
-large the motional part is compared with *Re*. Even without a plate, |Z| rises
-monotonically with frequency because of the coil inductance.
-The most reliable resonance indicators are **net |Z| or R** (with the reference
-subtracted) and **P − I²Re**. In the peak finder, tick *dips* when looking for minima.
+### A note on physics
+The driver is a moving coil. Near a mechanical resonance the motion of the coil adds a
+*motional impedance*, so **|Z| rises and the phase swings** through a characteristic
+peak–dip shape. Even without a load, |Z| changes smoothly with frequency because of the
+suspension resonance of the driver itself and the coil inductance; a run without the
+plate or ring is a useful reference.
 
 ## Checking the set-up
 
 Replace the driver with an ordinary power resistor (4–8 Ω) and run a short sweep. You
 should get **φ ≈ 0°** and **|Z| = R** over the whole band. This checks the probe ratios,
-the shunt value and the polarity. If φ ≈ ±180°, swap the leads of probe 1 or tick
-*invert current*.
+the shunt value and the polarity.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| Resource list is empty | Cable plugged into the front USB-A port (that one is for flash drives): use the rear USB-B port. Or the VISA library / Keysight IO Libraries is missing. Check `python -c "import pyvisa; rm=pyvisa.ResourceManager(); print(rm.visalib, rm.list_resources())"` |
+| Resource list is empty | Cable in the front USB-A port (that one is for flash drives): use the rear USB-B port. Or Keysight IO Libraries is missing. Check `python -c "import pyvisa; rm=pyvisa.ResourceManager(); print(rm.visalib, rm.list_resources())"` |
 | `VI_ERROR_RSRC_BUSY` / timeout | Another program (BenchVue, Connection Expert, another script) is holding the scope |
-| φ ≈ ±180° | Current probe reversed: swap the leads or tick *invert current* |
-| Noisy current | Increase R<sub>sh</sub> (aim for ≥ 50 mV across it), use the lowest probe ratio, set *Scope averages* to 4–16 |
+| `VI_ERROR_SYSTEM_ERROR` during a sweep | USB glitch. The program reconnects and repeats the point automatically (flag `retryN`). If it happens often: disable *USB selective suspend* in Windows power options, connect without a hub, keep the USB cable away from the amplifier leads |
+| φ ≈ ±180° | Probe 1 reversed: swap its leads or tick *invert current sign* |
+| \|Z\| wrong by a factor of 10 | Probe ratio in Settings differs from the switch on the probe |
 | Many `I-limit` flags | Reduce the generator amplitude |
 
 ## Scripting without the GUI
-
-The instrument and analysis classes can be used directly, for example in Jupyter:
 
 ```python
 import chladni as c
 cfg = c.MeasConfig(r_shunt=1.0, probe1=10, probe2=10, settle_s=0.5)
 scope = c.DSOX2000()            # or c.SimulatedScope()
 scope.setup(cfg); scope.wgen_on()
-rows = [c.measure_point(scope, f, cfg) for f in c.frequency_list(200, 400, step=0.5)]
+state = {}
+rows = [c.measure_point_robust(scope, f, cfg, state) for f in c.frequency_list(20, 300, 0.5)]
 scope.close()
+c.write_csv("ring.csv", {"ring": rows}, {"ring": vars(cfg)})
 ```
-
-The main SCPI commands used are `:WGEN:*` (generator), `:CHANn:PROB/SCAL/COUP DC`,
-`:TRIG:EDGE:SOUR WGEN` (falls back to CHAN2), `:DIG CHAN1,CHAN2`, and
-`:WAV:FORM WORD` / `:WAV:PRE?` / `:WAV:DATA?`.
 
 ## Repository layout
 
 ```
-chladni.py              application (GUI + instrument control + analysis)
+chladni.py                  the program (GUI + instrument control + analysis)
 requirements.txt
-docs/chladni_wiring.svg wiring diagram (editable) and .png
-docs/screenshot_*.png   example plots (simulator)
-data/                   auto-saved runs (git-ignored)
+docs/chladni_wiring.svg     wiring diagram (editable) and .png
+docs/example_steel_ring.png example measurement
+data/                       auto-saved runs (git-ignored)
 ```
 
 ## Reference
