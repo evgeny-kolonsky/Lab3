@@ -32,7 +32,7 @@ from dataclasses import dataclass, asdict
 
 import numpy as np
 
-__version__ = "2.4.0"
+__version__ = "2.4.1"
 
 # =============================================================================
 #  Instrument control and analysis (no GUI)
@@ -497,83 +497,96 @@ import matplotlib.patches as mp
 
 
 def draw_wiring(ax, r_shunt=1.0, probe1=10, probe2=10, invert=False):
-    """Wiring diagram of the set-up (drawn with matplotlib, coordinates in arbitrary units)."""
+    """Wiring diagram of the set-up, drawn without crossing lines.
+    Power loop: amplifier OUT+ -> A -[driver]- B -> N -[R_sh]- G -> OUT-.
+    Probe 2 sits above the driver (A, B), probe 1 right of the shunt (N, G)."""
     ax.clear()
-    ax.set_xlim(-3, 112); ax.set_ylim(0, 74); ax.set_aspect("equal"); ax.axis("off")
+    ax.set_xlim(0, 128); ax.set_ylim(-1, 82); ax.set_aspect("equal"); ax.axis("off")
     INK, MUTED = "#222222", "#666666"
     RED, BLUE, ORANGE, GREEN = "#d62728", "#1565c0", "#e08a00", "#2e7d32"
 
     def box(x, y, w, h, fc, ec, title, sub=None):
-        ax.add_patch(mp.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.5",
-                                       fc=fc, ec=ec, lw=1.5))
-        ax.text(x + w / 2, y + h - 2.2, title, ha="center", va="top", fontsize=9, weight="bold", color=INK)
+        ax.add_patch(mp.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.3,rounding_size=1.5",
+                                       fc=fc, ec=ec, lw=1.5, zorder=3))
+        ty = y + h / 2 + (1.6 if sub else 0)
+        ax.text(x + w / 2, ty, title, ha="center", va="center", fontsize=9, weight="bold",
+                color=INK, zorder=5)
         if sub:
-            ax.text(x + w / 2, y + h - 5.6, sub, ha="center", va="top", fontsize=7, color=MUTED)
+            ax.text(x + w / 2, ty - 3.4, sub, ha="center", va="center", fontsize=7.5,
+                    color=MUTED, zorder=5)
 
-    def wire(xs, ys, c=INK, lw=2.2, ls="-"):
-        ax.plot(xs, ys, color=c, lw=lw, ls=ls, solid_capstyle="round", zorder=2)
+    def wire(xs, ys, c=INK, lw=2.2):
+        ax.plot(xs, ys, color=c, lw=lw, solid_capstyle="round", solid_joinstyle="round", zorder=2)
 
-    def term(x, y, c, label=None, dx=0, dy=-3.2, ha="center"):
-        ax.add_patch(mp.Circle((x, y), 1.1, fc=c, ec=INK, lw=1, zorder=4))
+    def term(x, y, c, label=None, dx=0.0, dy=0.0, ha="center", va="center"):
+        ax.add_patch(mp.Circle((x, y), 1.1, fc=c, ec=INK, lw=1, zorder=6))
         if label:
-            ax.text(x + dx, y + dy, label, ha=ha, va="center", fontsize=8, weight="bold", zorder=5)
+            ax.text(x + dx, y + dy, label, ha=ha, va=va, fontsize=8, weight="bold", zorder=6)
 
-    def dot(x, y, label=None, dx=1.8, dy=1.8):
-        ax.add_patch(mp.Circle((x, y), 0.9, fc=INK, ec=INK, zorder=4))
-        if label:
-            ax.text(x + dx, y + dy, label, fontsize=9, weight="bold", zorder=5)
+    def node(x, y, label, dx, dy, ha="left"):
+        ax.add_patch(mp.Circle((x, y), 0.9, fc=INK, ec=INK, zorder=6))
+        ax.text(x + dx, y + dy, label, ha=ha, va="center", fontsize=9, weight="bold", zorder=6)
 
-    # --- oscilloscope
-    box(2, 52, 40, 18, "#eef3fb", "#2b5797", "Oscilloscope DSO-X 2000")
-    for x, lab, fc in ((9, "Gen Out", "#dddddd"), (22, "CH1", "#ffe2a8"), (35, "CH2", "#c9f0d0")):
-        term(x, 56, fc, lab, dy=4)
-    # --- amplifier
-    box(2, 6, 30, 20, "#f4f4f4", "#555555", "Power amplifier")
-    term(8, 13, "#dddddd", "IN", dy=-3.4)
-    term(29, 19, RED, "OUT+", dx=-2.5, dy=0, ha="right")
-    term(29, 10, INK, "OUT−", dx=-2.5, dy=0, ha="right")
-    wire([9, 9, -0.5, -0.5, 6.9], [54.9, 34, 34, 13, 13], BLUE, 2.6)
-    # --- driver with plate / ring
-    ax.add_patch(mp.Rectangle((74, 67), 30, 1.6, fc="#bbbbbb", ec=MUTED, zorder=3))
-    ax.text(89, 71.5, "plate / ring", ha="center", fontsize=7, color=MUTED)
-    ax.plot([89, 89], [58, 67], color=MUTED, lw=3)
-    box(78, 46, 22, 12, "#fff5e6", ORANGE, "Wave driver")
-    term(74, 50, RED, "A", dy=-3.2)
-    term(104, 50, INK, "B", dy=-3.2)
-    wire([75.1, 78], [50, 50]); wire([100, 102.9], [50, 50])
-    # --- power circuit
-    wire([30.1, 68, 68, 72.9], [19, 19, 50, 50], RED)                 # OUT+ -> A
-    wire([105.1, 109, 109, 92], [50, 50, 34, 34])                     # B -> N
-    dot(92, 34, "N", dx=1.6, dy=1.2)
-    wire([92, 92], [34, 30])
-    ax.add_patch(mp.Rectangle((89.8, 20), 4.4, 10, fc="white", ec=INK, lw=2, zorder=3))
-    ax.text(96, 26.5, "R$_{sh}$", fontsize=10, weight="bold")
-    ax.text(96, 22.3, f"= {r_shunt:g} Ω", fontsize=8, color=MUTED)
-    wire([92, 92], [20, 10])
-    dot(92, 10, "G", dx=1.6, dy=-3.2)
-    wire([92, 30.1], [10, 10])                                        # G -> OUT-
-    # current direction
-    ax.annotate("", xy=(56, 21.2), xytext=(44, 21.2),
-                arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.5))
-    ax.text(50, 23, "I > 0", color=RED, fontsize=8, ha="center", style="italic")
-    # --- differential probe 2 (voltage)
-    box(46, 38, 16, 9, "#e8f5e9", GREEN, "diff. probe 2", f"×{probe2:g}  → CH2")
-    wire([62.4, 70, 73.2], [44.5, 44.5, 49.2], GREEN, 1.6)
-    ax.text(62.6, 46.3, "+ → A", color=GREEN, fontsize=7.5, weight="bold")
-    wire([62.4, 104, 104], [40.5, 40.5, 48.9], GREEN, 1.6)
-    ax.text(95.5, 41.6, "− → B", color=GREEN, fontsize=7.5, weight="bold")
-    wire([46, 35, 35], [42.5, 42.5, 54.9], GREEN, 2)
-    # --- differential probe 1 (current)
-    box(44, 26, 16, 9, "#fff8e1", ORANGE, "diff. probe 1", f"×{probe1:g}  → CH1")
-    wire([60.4, 92], [32, 32], ORANGE, 1.6); wire([92, 92], [32, 33], ORANGE, 1.6)
-    ax.text(78, 32.8, "+ → N", color="#a06000", fontsize=7.5, weight="bold")
-    wire([60.4, 84, 84, 92], [28, 28, 12.5, 12.5], ORANGE, 1.6)
-    wire([92, 92], [12.5, 10.9], ORANGE, 1.6)
-    ax.text(85, 14.5, "− → G", color="#a06000", fontsize=7.5, weight="bold")
-    wire([44, 22, 22], [30.5, 30.5, 54.9], ORANGE, 2)
-    # caption
-    cur = "I = −CH1 / R$_{sh}$   (invert current sign: ON)" if invert else "I = CH1 / R$_{sh}$"
-    ax.text(56, 1.2, f"{cur}        U = CH2        Z = U / I", ha="center", fontsize=8.5, color=INK)
+    def lead(x, y, text, color, ha="left"):
+        ax.text(x, y, text, ha=ha, va="center", fontsize=8, weight="bold", color=color, zorder=6)
+
+    # ---------------- oscilloscope (top) -------------------------------------
+    box(30, 66, 60, 14, "#eef3fb", "#2b5797", "Oscilloscope DSO-X 2000")
+    term(30, 72, "#dddddd", "Gen Out", dx=2.2, ha="left")
+    term(60, 66, "#c9f0d0", "CH2", dy=2.6)
+    term(90, 72, "#ffe2a8", "CH1", dx=-2.2, ha="right")
+
+    # ---------------- amplifier (left) ---------------------------------------
+    box(2, 18, 22, 26, "#f4f4f4", "#555555", "Power\namplifier")
+    term(8, 44, "#dddddd", "IN", dx=1.8, dy=2.2, ha="left")
+    term(24, 34, RED, "OUT+", dx=1.6, dy=-2.4, ha="left")
+    term(12, 18, INK, "OUT−", dx=1.8, dy=-3.2, ha="left")
+    wire([28.9, 8, 8], [72, 72, 45.1], BLUE, 2.6)                    # Gen Out -> IN
+    ax.text(9.5, 56, "coax", rotation=90, fontsize=7, color=BLUE, va="center")
+
+    # ---------------- driver with plate (centre) -----------------------------
+    box(50, 28, 20, 10, "#fff5e6", ORANGE, "Wave driver")
+    ax.plot([60, 60], [38.3, 43], color=MUTED, lw=3, zorder=2)
+    ax.add_patch(mp.Rectangle((53, 43), 14, 1.4, fc="#bbbbbb", ec=MUTED, zorder=3))
+    ax.text(60, 46.2, "plate / ring", ha="center", fontsize=7, color=MUTED)
+    term(46, 34, RED, "A", dy=-3)
+    term(76, 34, INK, "B", dy=-3)
+    wire([47.1, 50], [34, 34]); wire([70, 74.9], [34, 34])
+
+    # ---------------- power loop ---------------------------------------------
+    wire([25.1, 44.9], [34, 34], RED)                                  # OUT+ -> A
+    ax.annotate("", xy=(42, 36.2), xytext=(32, 36.2),
+                arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.4))
+    ax.text(37, 38.6, "I > 0", color=RED, fontsize=8, ha="center", style="italic")
+    wire([77.1, 96, 96], [34, 34, 27])                                 # B -> N
+    node(96, 27, "N", -1.8, 0, ha="right")
+    wire([96, 96], [27, 24])
+    ax.add_patch(mp.Rectangle((93.8, 14), 4.4, 10, fc="white", ec=INK, lw=2, zorder=3))
+    ax.text(91.5, 20.5, "R$_{sh}$", fontsize=10, weight="bold", ha="right", va="center")
+    ax.text(91.5, 16.8, f"{r_shunt:g} Ω", fontsize=8, color=MUTED, ha="right", va="center")
+    wire([96, 96], [14, 8])
+    node(96, 8, "G", -1.8, 2.0, ha="right")
+    wire([96, 12, 12], [8, 8, 16.9])                                   # G -> OUT-
+
+    # ---------------- probe 2 across the driver (above it) -------------------
+    box(50, 50, 20, 9, "#e8f5e9", GREEN, "diff. probe 2", f"×{probe2:g}")
+    wire([50, 46, 46], [54.5, 54.5, 35.1], GREEN, 1.6)                 # + -> A
+    lead(44.5, 48, "+", GREEN, ha="right")
+    wire([70, 76, 76], [54.5, 54.5, 35.1], GREEN, 1.6)                 # - -> B
+    lead(77.5, 48, "−", GREEN)
+    wire([60, 60], [59.3, 64.9], GREEN, 2)                             # -> CH2
+
+    # ---------------- probe 1 across the shunt (right of it) -----------------
+    box(104, 13, 16, 9, "#fff8e1", ORANGE, "diff. probe 1", f"×{probe1:g}")
+    wire([112, 112, 96.9], [22.3, 27, 27], ORANGE, 1.6)                # + -> N
+    lead(113.5, 25, "+", "#a06000")
+    wire([112, 112, 96.9], [12.7, 8, 8], ORANGE, 1.6)                  # - -> G
+    lead(113.5, 10, "−", "#a06000")
+    wire([120.3, 124, 124, 91.1], [17.5, 17.5, 72, 72], ORANGE, 2)     # -> CH1
+
+    # ---------------- formulas ------------------------------------------------
+    cur = "I = −CH1 / R$_{sh}$  (invert current sign: ON)" if invert else "I = CH1 / R$_{sh}$"
+    ax.text(64, 1.5, f"{cur}        U = CH2        Z = U / I", ha="center", fontsize=8.5, color=INK)
 
 
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
