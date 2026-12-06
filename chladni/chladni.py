@@ -32,7 +32,7 @@ from dataclasses import dataclass, asdict
 
 import numpy as np
 
-__version__ = "2.4.1"
+__version__ = "2.6.0"
 
 # =============================================================================
 #  Instrument control and analysis (no GUI)
@@ -489,8 +489,30 @@ from matplotlib.figure import Figure
 
 try:
     from scipy.signal import find_peaks
+    from scipy.ndimage import median_filter
 except Exception:
     find_peaks = None
+
+
+def find_dips(f, R, thr=8.0, base_hz=2.0, min_sep_hz=0.3, rel=0.015):
+    """Anti-resonances: local minima of R that stand out from the local noise.
+    A dip is kept if its depth below the running median (over base_hz) exceeds
+    thr x the local noise AND rel x the local level of R (1.5 % by default)."""
+    o = np.argsort(f); f, R = f[o], R[o]
+    good = np.isfinite(R); f, R = f[good], R[good]
+    if len(f) < 15:
+        return np.array([])
+    step = np.median(np.diff(f))
+    w = max(11, int(round(base_hz / step)) | 1)
+    base = median_filter(R, size=w, mode="nearest")
+    res = R - base
+    jump = np.abs(np.diff(res, prepend=res[0]))
+    noise = 1.4826 * median_filter(jump, size=w, mode="nearest") / np.sqrt(2)
+    noise = np.maximum(noise, 1e-9)
+    pk, pr = find_peaks(-res, prominence=0, width=1.5, distance=max(1, int(round(min_sep_hz / step))))
+    keep = (pr["prominences"] > thr * noise[pk]) & (pr["prominences"] > rel * np.abs(base[pk]))
+    return f[pk[keep]]
+
 
 SIM = "--sim" in sys.argv
 import matplotlib.patches as mp
@@ -892,7 +914,7 @@ class MainWindow(QMainWindow):
         b.clicked.connect(self.reset_zoom)
         bar.addWidget(b)
         bar.addWidget(QLabel("<small>wheel: zoom frequency (Shift+wheel: vertical) · drag: move · "
-                             "double-click: add peak · right-click: delete peak</small>"))
+                             "double-click: add dip · right-click: delete dip</small>"))
         bar.addStretch()
         mid.addLayout(bar)
         mid.addWidget(self.canvas, 1)
@@ -915,16 +937,17 @@ class MainWindow(QMainWindow):
             b = QPushButton(text); b.clicked.connect(slot); v.addWidget(b)
         right.addWidget(g)
 
-        g = QGroupBox("Peaks (|Z|)")
+        g = QGroupBox("Dips (minima of R)")
         v = QVBoxLayout(g)
         h = QHBoxLayout()
         bf = QPushButton("Auto-find")
-        bf.setToolTip("add local maxima of |Z| for the visible runs (also done after each sweep)")
+        bf.setToolTip("add local minima of R = Re Z (anti-resonances) for the visible runs (also done after each sweep)")
         bf.clicked.connect(self.auto_find_visible)
         bf.setEnabled(find_peaks is not None)
-        self.peak_prom = dspin(0.001, 1, 0.03, 3, 0.01)
-        self.peak_prom.setToolTip("sensitivity: minimum prominence as a fraction of the |Z| range")
-        h.addWidget(bf); h.addWidget(QLabel("prom.:")); h.addWidget(self.peak_prom)
+        self.peak_prom = dspin(2, 100, 8, 0, 1, "")
+        self.peak_prom.setToolTip("threshold: a dip must be deeper than this many times the local noise "
+                                  "(and deeper than 1.5 % of R). Larger = fewer, only clear dips.")
+        h.addWidget(bf); h.addWidget(QLabel("threshold ×noise:")); h.addWidget(self.peak_prom)
         v.addLayout(h)
         self.peak_list = QListWidget()
         self.peak_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1065,7 +1088,8 @@ class MainWindow(QMainWindow):
         self.progress.setValue(r["index"] + 1)
         self.live_label.setText(
             f"f     = {r['f']:9.2f} Hz\n"
-            f"|Z|   = {r['Z']:9.3f} Ω\n"
+            f"R     = {r['R']:9.3f} Ω\n"
+            f"X     = {r['X']:+9.3f} Ω\n"
             f"phase = {r['phase']:+9.2f}°\n"
             f"Vpp   = {r['Vpp']:9.4f} V\n"
             f"Ipp   = {1e3 * r['Ipp']:9.3f} mA"
@@ -1217,8 +1241,9 @@ class MainWindow(QMainWindow):
         rows = self.runs[run]
         f = np.array([r["f"] for r in rows], float)
         o = np.argsort(f)
-        return (f[o], np.array([r["Z"] for r in rows], float)[o],
-                np.array([r["phase"] for r in rows], float)[o])
+        # plotted quantities: R = Re Z (top, absorbed power) and X = Im Z (bottom)
+        return (f[o], np.array([r["R"] for r in rows], float)[o],
+                np.array([r["X"] for r in rows], float)[o])
 
     def _value_at(self, run, f0):
         f, z, ph = self._curve(run)
@@ -1235,16 +1260,11 @@ class MainWindow(QMainWindow):
         self.peaks[run] = [x for x in lst if abs(x - f0) > 1e-9]
 
     def auto_find(self, run):
-        if find_peaks is None or not self.runs.get(run) or len(self.runs[run]) < 6:
+        if find_peaks is None or not self.runs.get(run) or len(self.runs[run]) < 15:
             return
-        f, z, _ = self._curve(run)
-        good = np.isfinite(z)
-        f, z = f[good], z[good]
-        rng = np.ptp(z) if len(z) else 0
-        if len(z) > 5 and rng > 0:
-            pk, _ = find_peaks(z, prominence=self.peak_prom.value() * rng)
-            for p in pk:
-                self.add_peak(run, f[p])
+        f, R, _ = self._curve(run)
+        for f0 in find_dips(f, R, thr=self.peak_prom.value()):
+            self.add_peak(run, f0)
 
     def auto_find_visible(self):
         for n in self.visible_runs():
@@ -1270,23 +1290,24 @@ class MainWindow(QMainWindow):
             it.setSelected(True)
         menu = QMenu(self)
         n = len(self.peak_list.selectedItems())
-        menu.addAction(f"Delete {'peak' if n == 1 else f'{n} peaks'}", self.delete_selected_peaks)
+        menu.addAction(f"Delete {'dip' if n == 1 else f'{n} dips'}", self.delete_selected_peaks)
         menu.exec_(self.peak_list.mapToGlobal(pos))
 
     def save_peaks(self):
         rows = [(n, f) for n in self.peaks for f in self.peaks[n] if n in self.runs]
         if not rows:
             return
-        fn, _ = QFileDialog.getSaveFileName(self, "Save peaks", "chladni_peaks.csv", "CSV (*.csv)")
+        fn, _ = QFileDialog.getSaveFileName(self, "Save dips", "chladni_dips.csv", "CSV (*.csv)")
         if fn:
             with open(fn, "w", newline="", encoding="utf-8") as fh:
-                fh.write("# peaks marked in chladni.py (auto-found maxima of |Z| and/or set by hand)\n")
-                fh.write("# run: name of the sweep; f_Hz: frequency; Z_ohm, phase_deg: values at that point\n")
+                fh.write("# dips (anti-resonances) marked in chladni.py: auto-found minima of R = Re Z and/or set by hand\n")
+                fh.write("# run: name of the sweep; f_Hz: frequency; R_ohm, X_ohm, Z_ohm, phase_deg: values at that point\n")
                 w = csv.writer(fh, quoting=csv.QUOTE_NONNUMERIC)
-                w.writerow(["run", "f_Hz", "Z_ohm", "phase_deg"])
+                w.writerow(["run", "f_Hz", "R_ohm", "X_ohm", "Z_ohm", "phase_deg"])
                 for n, f in rows:
-                    z, ph = self._value_at(n, f)
-                    w.writerow([n, round(f, 4), float(f"{z:.6g}"), round(float(ph), 3)])
+                    rr = min(self.runs[n], key=lambda r: abs(r["f"] - f))
+                    w.writerow([n, round(f, 4)] + [float(f"{rr[k]:.6g}") for k in ("R", "X", "Z")]
+                               + [round(float(rr["phase"]), 3)])
 
     # ---------------------------------------------------------- mouse on plot
     def _nearest_point(self, ev):
@@ -1335,7 +1356,7 @@ class MainWindow(QMainWindow):
             pk = self._nearest_peak(ev)
             if pk is not None:
                 _, n, f0 = pk
-                menu.addAction(f"Delete peak {f0:.2f} Hz  [{n}]",
+                menu.addAction(f"Delete dip {f0:.2f} Hz  [{n}]",
                                lambda: (self.delete_peak(n, f0), self.redraw()))
                 menu.addSeparator()
             menu.addAction("Reset zoom", self.reset_zoom)
@@ -1403,11 +1424,12 @@ class MainWindow(QMainWindow):
             pk = self.peaks.get(n, [])
             if pk:
                 idx = [int(np.argmin(np.abs(f - f0))) for f0 in pk]
-                ax1.plot(f[idx], z[idx], "v", color=col, ms=9, mfc="none", mew=1.6)
+                ax1.plot(f[idx], z[idx], "^", color=col, ms=9, mfc="none", mew=1.6)
                 ax2.plot(f[idx], ph[idx], "o", color=col, ms=7, mfc="none", mew=1.4)
                 listing += [(n, f0, z[j]) for f0, j in zip(pk, idx)]
-        ax1.set_ylabel("|Z|, Ω")
-        ax2.set_ylabel("phase U − I, °")
+        ax1.set_ylabel("R = Re Z, Ω")
+        ax2.set_ylabel("X = Im Z, Ω")
+        ax2.axhline(0, color="#999999", lw=0.8)
         ax2.set_xlabel("frequency, Hz")
         for ax in (ax1, ax2):
             ax.grid(True, alpha=0.3)
